@@ -9,11 +9,15 @@ window.HF_CAT=window.HF_CAT||(function(){
   var SID=142623305,HOSTS=['https://app.business.shop','https://us-vir5-storefront-api.ecwid.com'],TTL=6e5,mem={};
   var BIN=[208164304,208164334];  // Adult Sole, Kid Strap: wheel inventory, never sold on their own
   var URLP={urlType:'CLEAN_URL',baseUrl:'/products',canonicalBaseUrl:'https://hastaflipflops.com/products',isCleanUrls:true,isCanonicalUrlsEnabled:true,isSlugsWithoutIds:true,isTrailingSlash:false};
-  function post(path,body,i){i=i||0;
-    return fetch(HOSTS[i]+'/storefront/api/v1/'+SID+'/'+path,{method:'POST',body:JSON.stringify(body)})
-      .then(function(r){if(!r.ok)throw new Error(r.status);return r.json()})
-      .catch(function(e){if(i+1<HOSTS.length)return post(path,body,i+1);throw e})}
-  function cached(key,fn){var k='hfcat2:'+key;
+  // At most 3 requests in flight; a 429 (rate limit) waits and retries, then the next host is tried.
+  var active=0,queue=[];
+  function slot(fn){return new Promise(function(res,rej){queue.push(function(){active++;fn().then(res,rej).then(function(){active--;queue.length&&queue.shift()()})});if(active<3)queue.shift()()})}
+  function post(path,body,i,n){i=i||0;n=n||0;
+    return slot(function(){return fetch(HOSTS[i]+'/storefront/api/v1/'+SID+'/'+path,{method:'POST',body:JSON.stringify(body)})})
+      .then(function(r){if(r.status===429)throw {retry:1};if(!r.ok)throw new Error(r.status);return r.json()})
+      .catch(function(e){if(e&&e.retry&&n<3)return new Promise(function(ok){setTimeout(ok,1200*(n+1))}).then(function(){return post(path,body,i,n+1)});
+        if(i+1<HOSTS.length)return post(path,body,i+1,0);throw e})}
+  function cached(key,fn){var k='hfcat3:'+key;
     try{var c=JSON.parse(sessionStorage.getItem(k));if(c&&Date.now()-c.t<TTL)return Promise.resolve(c.v)}catch(e){}
     if(mem[k])return mem[k];
     return mem[k]=fn().then(function(v){try{sessionStorage.setItem(k,JSON.stringify({t:Date.now(),v:v}))}catch(e){}return v},function(e){delete mem[k];throw e})}
@@ -22,7 +26,7 @@ window.HF_CAT=window.HF_CAT||(function(){
   function label(n){return String(n).replace(/^hasta\s+/i,'').replace(/(^|[\s-])([a-z])/g,function(m,a,b){return a+b.toUpperCase()})}
   function prod(p){var d=p.defaultOptionsOverrides||{},pr=d.pricesOverrides||{},v=d.variationOverrides||{},o=(pr.optionsChoicesWithModifiersAndTaxes||[])[0];
     return {id:p.identifier.productId,name:p.name,price:pr.basePriceWithModifiersDiscountAndTaxes!=null?pr.basePriceWithModifiersDiscountAndTaxes:pr.basePrice,
-      img:img((v.mediaItems||[])[0]),soldOut:!!v.isSoldOut,designs:o?o.choices.length:1,href:(p.urls&&p.urls.directPageUrl)||''}}
+      img:img((v.mediaItems||[])[0]),soldOut:!!v.isSoldOut,designs:o?o.choices.length:1,opt:o?o.optionId:'',href:(p.urls&&p.urls.directPageUrl)||''}}
   function categories(){return cached('cats',function(){
     return list(0).then(function(root){
       var subs=(root.subcategories||[]).filter(function(c){return BIN.indexOf(c.id)<0});
@@ -49,7 +53,7 @@ window.HF_CAT=window.HF_CAT||(function(){
   var GIFT={n:'Gift Card',m:'Any amount &middot; mailed',h:'/products/hasta-gift-card',i:'https://d2j6dbq0eux0bg.cloudfront.net/images/142623305/products/877908455/6409394436.png'};
   var esc=function(t){return String(t).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})};
   function meta(c){var M=HF_CAT.money,ps=c.products,pr=ps.map(function(p){return p.price}).filter(function(x){return x!=null}),lo=Math.min.apply(0,pr),hi=Math.max.apply(0,pr);
-    var n=ps.length===1?ps[0].designs:ps.length,unit=ps.length===1?'designs':'styles',vary=hi>lo||(ps.length===1&&ps[0].designs>1);
+    var one=ps.length===1,n=one?ps[0].designs:ps.length,o=one&&String(ps[0].opt||'option').toLowerCase(),unit=one?(/s$/.test(o)?o:o+'s'):'styles',vary=hi>lo||(ps.length===1&&ps[0].designs>1);
     return (n>1?n+' '+unit+' &middot; ':'')+(pr.length?(vary?'from ':'')+M(lo):'')}
   var CATS=null;
   function loadCats(){if(CATS!==null||!window.HF_CAT)return;CATS=false;HF_CAT.categories().then(function(c){CATS=c;refreshMenus()},function(){CATS=false})}
