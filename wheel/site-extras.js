@@ -922,3 +922,30 @@ window.HF_CAT=window.HF_CAT||(function(){
     Array.prototype.forEach.call(document.querySelectorAll('.ec-store input[name="address-line1"]'),bind)}
   setInterval(go,600);
 })();
+
+/* ===================================================================================================
+   13. Pick-a-design shows its picture (Nick 2026-12-08, Koozies). On a product with a dropdown option
+   (Design) followed by color swatches, choosing a design auto-picks the first color that exists for it,
+   so the photo switches straight away. A color the shopper already picked is kept if it exists for the
+   new design. Unavailable swatches carry Ecwid's "<Color>: Not available" tooltip.
+   =================================================================================================== */
+(function(){
+  var lastKey='',timers=[];
+  function pair(){var sel=document.querySelector('.ec-store__product-page .details-product-option--select select');if(!sel)return null;
+    var sw=document.querySelector('.ec-store__product-page .details-product-option--swatches');if(!sw)return null;
+    var opts=[].slice.call(document.querySelectorAll('.ec-store__product-page .details-product-option'));
+    return opts.indexOf(sel.closest('.details-product-option'))<opts.indexOf(sw)?{sel:sel,sw:sw}:null}
+  function chosen(sel){var o=sel.options[sel.selectedIndex];return o&&!/choose/i.test(o.text)?sel.value:''}
+  function fix(p){var items=[].slice.call(p.sw.querySelectorAll('.product-details-options__swatches--item'));if(!items.length)return;
+    var na=function(it){var t=it.querySelector('.ui-tooltip__text');return t&&/not available/i.test(t.textContent)};
+    var title=(p.sw.querySelector('.product-details-module__title')||{}).textContent||'',cur=(title.split(':')[1]||'').trim();
+    var curIt=cur&&items.find(function(it){var t=it.querySelector('.ui-tooltip__text');return t&&t.textContent.split(':')[0].trim()===cur});
+    if(curIt&&!na(curIt))return;
+    var first=items.find(function(it){return !na(it)});var c=first&&first.querySelector('.options-swatches-item__color');if(c)c.click()}
+  function go(){var p=pair();if(!p){lastKey='';return}
+    var m=String((document.querySelector('.ec-store__product-page')||{}).className).match(/product-page--(\d+)/),d=chosen(p.sel),key=(m?m[1]:'')+'|'+d;
+    if(key===lastKey)return;var first=!lastKey||lastKey.split('|')[0]!==(m?m[1]:'');lastKey=key;
+    if(!d||first)return;  // only after the shopper picks a design, not on page load
+    timers.forEach(clearTimeout);timers=[setTimeout(function(){fix(p)},350),setTimeout(function(){var q=pair();if(q)fix(q)},1100)]}
+  setInterval(go,250);
+})();
