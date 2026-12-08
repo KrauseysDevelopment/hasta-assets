@@ -1,16 +1,58 @@
+/* ===================================================================================================
+   0. Live catalog (Nick 2026-12-08): "when Zach and Amy add a product it just adds dynamically next in line".
+   window.HF_CAT reads the public Storefront API (same calls the store itself makes, no key) and caches
+   for 10 min per tab. The Shop menu, the /shop-pairs merch row and the sticker grid all build from it,
+   so a new category or product in Retail/eCom shows up on its own. Order = the category order in eCom.
+   Hidden: the inventory bins (BIN) and any category with no products.
+   =================================================================================================== */
+window.HF_CAT=window.HF_CAT||(function(){
+  var SID=142623305,HOSTS=['https://app.business.shop','https://us-vir5-storefront-api.ecwid.com'],TTL=6e5,mem={};
+  var BIN=[208164304,208164334];  // Adult Sole, Kid Strap: wheel inventory, never sold on their own
+  var URLP={urlType:'CLEAN_URL',baseUrl:'/products',canonicalBaseUrl:'https://hastaflipflops.com/products',isCleanUrls:true,isCanonicalUrlsEnabled:true,isSlugsWithoutIds:true,isTrailingSlash:false};
+  function post(path,body,i){i=i||0;
+    return fetch(HOSTS[i]+'/storefront/api/v1/'+SID+'/'+path,{method:'POST',body:JSON.stringify(body)})
+      .then(function(r){if(!r.ok)throw new Error(r.status);return r.json()})
+      .catch(function(e){if(i+1<HOSTS.length)return post(path,body,i+1);throw e})}
+  function cached(key,fn){var k='hfcat2:'+key;
+    try{var c=JSON.parse(sessionStorage.getItem(k));if(c&&Date.now()-c.t<TTL)return Promise.resolve(c.v)}catch(e){}
+    if(mem[k])return mem[k];
+    return mem[k]=fn().then(function(v){try{sessionStorage.setItem(k,JSON.stringify({t:Date.now(),v:v}))}catch(e){}return v},function(e){delete mem[k];throw e})}
+  function list(id){return post('catalog',{categoryViewMode:'COLLAPSED',lang:'en',parentCategoryId:id,pagination:{offset:0,limit:100},urlParams:URLP}).then(function(j){return j.expandedCategories[0]})}
+  function img(m){return m&&(m.image800pxUrl||m.image400pxUrl||m.imageOriginalUrl)||''}
+  function label(n){return String(n).replace(/^hasta\s+/i,'').replace(/(^|[\s-])([a-z])/g,function(m,a,b){return a+b.toUpperCase()})}
+  function prod(p){var d=p.defaultOptionsOverrides||{},pr=d.pricesOverrides||{},v=d.variationOverrides||{},o=(pr.optionsChoicesWithModifiersAndTaxes||[])[0];
+    return {id:p.identifier.productId,name:p.name,price:pr.basePriceWithModifiersDiscountAndTaxes!=null?pr.basePriceWithModifiersDiscountAndTaxes:pr.basePrice,
+      img:img((v.mediaItems||[])[0]),soldOut:!!v.isSoldOut,designs:o?o.choices.length:1,href:(p.urls&&p.urls.directPageUrl)||''}}
+  function categories(){return cached('cats',function(){
+    return list(0).then(function(root){
+      var subs=(root.subcategories||[]).filter(function(c){return BIN.indexOf(c.id)<0});
+      return Promise.all(subs.map(function(c){return list(c.id).then(function(e){var ps=(e.products||[]).map(prod);
+        return {id:c.id,name:c.name,label:label(c.name),href:'/products/'+c.slugs.forRouteWithoutId,img:img(c.mediaItem)||(ps[0]&&ps[0].img)||'',products:ps}},function(){return null})}))
+      .then(function(r){return r.filter(function(c){return c&&c.products.length})})})})}
+  function options(pid){return cached('opt'+pid,function(){
+    return post('catalog/product',{lang:'en',productIdentifier:{type:'PUBLISHED',productId:pid},urlParams:URLP}).then(function(p){
+      var pr=(p.defaultOptionsOverrides||{}).pricesOverrides||{},o=(pr.optionsChoicesWithModifiersAndTaxes||[])[0];if(!o)return {option:null,choices:[]};
+      return Promise.all(o.choices.map(function(ch){var sel={};sel[o.optionId]={type:'DROPDOWN',choice:ch.choiceName};
+        return post('catalog/product/overrides',{productIdentifier:{type:'PUBLISHED',productId:pid},selectedOptions:sel,lang:'en'}).then(function(r){
+          var po=r.pricesOverrides||{},vo=r.variationOverrides||{};
+          return {name:ch.choiceName,price:po.basePriceWithModifiersDiscountAndTaxes,img:img((vo.mediaItems||[])[0]),soldOut:!!vo.isSoldOut}},
+          function(){return {name:ch.choiceName,price:pr.basePrice,img:'',soldOut:false}})}))
+      .then(function(c){return {option:o.optionId,choices:c}})})})}
+  function money(n){return '$'+(Math.round(n*100)%100?(+n).toFixed(2):String(Math.round(n)))}
+  return {categories:categories,options:options,label:label,money:money,BIN:BIN}})();
 /* Hasta site extras. Source: lightspeed/site-extras.js. Loaded by the store-wide Custom JavaScript slot.
    1. /shop-pairs: "More from Hasta" merch row under the twelve pairs.
    2. Everywhere: hide the inventory-bin categories (Adult Sole, Kid Strap) from the catalog grid and footer.
    Waits for Instant Site's Vue app to mount before touching tiles (inserting earlier breaks hydration). */
 (function(){
-  var MERCH=[
-    {n:'Hasta Air Freshener',m:'$6.99',h:'/products/hasta-air-freshener',i:'https://d2j6dbq0eux0bg.cloudfront.net/images/142623305/products/871125111/6373581719.jpg'},
-    {n:'Hasta Stickers',m:'18 designs &middot; from $3',h:'/products/stickers',i:'https://d2j6dbq0eux0bg.cloudfront.net/images/142623305/products/871054959/6373584136.jpg'},
-    {n:'Hasta Fan',m:'$5',h:'/products/hasta-fans',i:'https://d2j6dbq0eux0bg.cloudfront.net/images/142623305/products/874633242/6368190043.jpg'},
-    {n:'Hasta Tote Bag',m:'$19.99',h:'/products/hasta-tote-bags-874635836',i:'https://d2j6dbq0eux0bg.cloudfront.net/images/142623305/products/874635836/6368191141.jpg'},
-    {n:'Hasta T-Shirts',m:'From $24.99',h:'/products/t-shirts',i:'https://d2j6dbq0eux0bg.cloudfront.net/images/142623305/products/874635877/6368223365.jpg'},
-    {n:'Hasta Gift Card',m:'Any amount &middot; mailed',h:'/products/hasta-gift-card',i:'https://d2j6dbq0eux0bg.cloudfront.net/images/142623305/products/877908455/6409394436.png'}
-  ];
+  // The merch row and the Shop menu come from HF_CAT (section 0). Gift Card is a lone product, not a category, so it stays pinned.
+  var GIFT={n:'Gift Card',m:'Any amount &middot; mailed',h:'/products/hasta-gift-card',i:'https://d2j6dbq0eux0bg.cloudfront.net/images/142623305/products/877908455/6409394436.png'};
+  var esc=function(t){return String(t).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})};
+  function meta(c){var M=HF_CAT.money,ps=c.products,pr=ps.map(function(p){return p.price}).filter(function(x){return x!=null}),lo=Math.min.apply(0,pr),hi=Math.max.apply(0,pr);
+    var n=ps.length===1?ps[0].designs:ps.length,unit=ps.length===1?'designs':'styles',vary=hi>lo||(ps.length===1&&ps[0].designs>1);
+    return (n>1?n+' '+unit+' &middot; ':'')+(pr.length?(vary?'from ':'')+M(lo):'')}
+  var CATS=null;
+  function loadCats(){if(CATS!==null||!window.HF_CAT)return;CATS=false;HF_CAT.categories().then(function(c){CATS=c;refreshMenus()},function(){CATS=false})}
   // Hidden categories: the two inventory bins, plus an empty duplicate "Tote Bag" (the totes live in "Hasta Tote Bags").
   var BIN_CATS=['208164304','208164334','208164089'], BIN_SLUGS=['adult-sole','kid-strap','tote-bag'];  // Hasta Fans (208661035) unhidden 2026-11-16 once priced at $5
   var CSS=BIN_CATS.map(function(c){return '.grid-category--id-'+c}).join(',')+'{display:none!important}'+
@@ -27,21 +69,24 @@
   }
   function merch(){
     if(location.pathname.replace(/\/+$/,'')!=='/shop-pairs')return;
-    var root=document.getElementById('hf-pairs');if(!root||document.getElementById('hf-merch'))return;
+    var root=document.getElementById('hf-pairs');if(!root||document.getElementById('hf-merch')||!CATS)return;
     var foot=root.querySelector('.hfp-foot');
+    var items=CATS.map(function(c){return {n:c.label,m:meta(c),h:c.href,i:c.img}}).concat([GIFT]);
     var html='<div class="hfm-head"><p class="hfm-eyebrow">Not just flip flops</p><h2 class="hfm-title">More from Hasta</h2></div><div class="hfp-grid">';
-    MERCH.forEach(function(p){html+='<a class="hfp-card" href="'+p.h+'"><span class="hfp-img"><img src="'+p.i+'" alt="'+p.n+'" loading="lazy" width="500" height="500"></span><span class="hfp-name">'+p.n+'</span><span class="hfp-meta">'+p.m+'</span><span class="hfp-go">Shop &rarr;</span></a>'});
+    items.forEach(function(p){html+='<a class="hfp-card" href="'+esc(p.h)+'"><span class="hfp-img"><img src="'+esc(p.i)+'" alt="'+esc(p.n)+'" loading="lazy" width="500" height="500"></span><span class="hfp-name">'+esc(p.n)+'</span><span class="hfp-meta">'+p.m+'</span><span class="hfp-go">Shop &rarr;</span></a>'});
     html+='</div>';
     var d=document.createElement('section');d.id='hf-merch';d.innerHTML=html;
     foot?root.insertBefore(d,foot):root.appendChild(d);
   }
   /* 3. Header "Shop" dropdown (desktop hover/focus) + the same links under Shop in the mobile menu. */
-  var SHOP=[
-    ['Flip flop favorites','/shop-pairs'],['Build your own pair','/#wheel'],
-    ['T-Shirts','/products/t-shirts'],['Stickers','/products/stickers'],['Air Fresheners','/products/air-fresheners'],['Fans','/products/hasta-fans'],
-    ['Tote Bags','/products/hasta-tote-bags'],['Gift Cards','/products/hasta-gift-card'],['Shop all','/shop-pairs']
-  ];
-  function menuHtml(cls){return SHOP.map(function(s){return '<a class="'+cls+'" href="'+s[1]+'">'+s[0]+'</a>'}).join('')}
+  // Fallback until the live catalog loads (or if the API is down). Replaced by HEAD + categories + TAIL.
+  var HEAD=[['Flip flop favorites','/shop-pairs'],['Build your own pair','/#wheel']],TAIL=[['Gift Cards','/products/hasta-gift-card'],['Shop all','/shop-pairs']];
+  var SHOP=HEAD.concat([['T-Shirts','/products/t-shirts'],['Stickers','/products/stickers'],['Air Fresheners','/products/air-fresheners'],['Fans','/products/hasta-fans'],['Tote Bags','/products/hasta-tote-bags']],TAIL);
+  function menuHtml(cls){return SHOP.map(function(s){return '<a class="'+cls+'" href="'+esc(s[1])+'">'+esc(s[0])+'</a>'}).join('')}
+  function refreshMenus(){if(!CATS||!CATS.length)return;
+    SHOP=HEAD.concat(CATS.map(function(c){return [c.label,c.href]}),TAIL);
+    if(dd)dd.innerHTML=menuHtml('hf-dd__a');
+    Array.prototype.forEach.call(document.querySelectorAll('.hf-msub'),function(m){m.innerHTML=menuHtml('hf-msub__a')})}
   var dd,ddHost,ddT;
   function ddPanel(){
     if(dd&&document.body.contains(dd))return dd;
@@ -104,7 +149,7 @@
     '.hf-msub__a,.hf-msub__a:visited{display:block;padding:7px 0;font-size:.92em;font-weight:600;color:inherit!important;text-decoration:none;opacity:.9}'+
     '.hf-msub__a:hover{opacity:1;text-decoration:underline}'+
     '.hf-dd__a:last-child{border-top:1px solid rgba(14,14,17,.08);margin-top:4px;padding-top:13px;color:#0B8F89!important}';
-  function go(){css();if(!ready())return;footer();merch();dropdown();mobileSub();noOutlet()}
+  function go(){css();loadCats();if(!ready())return;footer();merch();dropdown();mobileSub();noOutlet()}
   go();document.readyState==='loading'&&document.addEventListener('DOMContentLoaded',go);setInterval(go,1000);
 })();
 
@@ -670,8 +715,10 @@
    Retail keeps ONE product "Hasta Stickers" (eCom 871054959) with 18 variants, attribute "Design"
    (renamed from "Sticker Number"; values renamed from "4-Black Dog" etc.), so the POS is unchanged.
    The Stickers category page shows all 18 as cards with their own photo and Add to Bag.
-   Photos: hasta-assets/stickers/NN-slug.jpg (square crops of the product shots). Prices from Retail:
-   $3, except How to Put On / Large Run Fasta / Life Is Better at $4. If Retail changes, change STK.
+   2026-12-08: the list, names, prices and sold-out state now come live from the store (HF_CAT.options),
+   so a design added, renamed or repriced in Retail shows up on its own. STK below is only the photo map:
+   our square crops (hasta-assets/stickers/NN-slug.jpg) for the original 18, matched by name; any design
+   without a crop uses its own variant photo from Retail. If the API is down, STK is the fallback list.
    =================================================================================================== */
 (function(){
   var PID=871054959,BASE='https://cdn.jsdelivr.net/gh/KrauseysDevelopment/hasta-assets@da9f4fd3a7a8fcad1f1e073e63ce5efce8ee4924/stickers/';
@@ -681,8 +728,16 @@
     ['Lightning Bolt','12-lightning-bolt',3],['Wear Hasta Run Fasta (Small)','13-run-fasta-small',3],['Old School Tattoo Ship','14-tattoo-ship',3],
     ['Old School Tattoo Flip Flops','15-tattoo-flip-flops',3],['How to Put On Flip Flops','16-how-to-put-on',4],['Wear Hasta Run Fasta (Large)','17-run-fasta-large',4],
     ['Life Is Better in Flip Flops','18-life-is-better',4]];
-  var BY={};STK.forEach(function(r){BY[r[0]]=r});
-  window.HF_STICKER_PHOTO=function(it){if(!it||!it.product||it.product.id!==PID)return null;var o=it.options||{},v=o.Design||o['Sticker Number'];return BY[v]?BASE+BY[v][1]+'.jpg':null};
+  var norm=function(t){return String(t).toLowerCase().replace(/[^a-z0-9]/g,'')};
+  var CROP={};STK.forEach(function(r){CROP[norm(r[0])]=BASE+r[1]+'.jpg'});
+  // "JJO Beach Day" (renamed in Retail 2026-11-19) still gets the "Beach Day" crop: exact name, or a short code (<=4 chars) in front.
+  function crop(name){var n=norm(name);if(CROP[n])return CROP[n];for(var k in CROP){var x=n.length-k.length;if(x>0&&x<=4&&n.slice(x)===k)return CROP[k]}return ''}
+  var LIST=null,OPT='Design',BY={};
+  function setList(arr){LIST=arr;BY={};arr.forEach(function(r){BY[r.name]=r})}
+  setList(STK.map(function(r){return {name:r[0],price:r[2],img:BASE+r[1]+'.jpg',soldOut:false}}));var asked=false,live=false;
+  function load(){if(asked||!window.HF_CAT)return;asked=true;HF_CAT.options(PID).then(function(d){live=true;if(!d.choices.length)return;OPT=d.option||OPT;
+    setList(d.choices.map(function(c){return {name:c.name,price:c.price,img:crop(c.name)||c.img,soldOut:c.soldOut}}));var g=document.getElementById('hf-stk');if(g)g.remove()},function(){live=true})}
+  window.HF_STICKER_PHOTO=function(it){if(!it||!it.product||it.product.id!==PID)return null;var o=it.options||{},v=o[OPT]||o.Design||o['Sticker Number'];return BY[v]?BY[v].img:(v&&crop(v))||null};
   var esc=function(t){return String(t).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})};
   var CSS='html.hf-stk .grid-product--id-'+PID+'{display:none!important}'+
     'html.hf-stk .grid__wrap-inner{flex-wrap:wrap}#hf-stk{flex:0 0 100%;max-width:100%;margin:0 0 34px;padding:0;box-sizing:border-box}'+
@@ -704,29 +759,29 @@
     '#hf-stk-lb .hfl-x{position:absolute;top:8px;right:10px;border:0;background:#fff;border-radius:50%;width:36px;height:36px;font-size:22px;line-height:36px;cursor:pointer;color:#0E0E11;padding:0}';
   function css(){if(document.getElementById('hf-stk-css'))return;var s=document.createElement('style');s.id='hf-stk-css';s.textContent=CSS;document.head.appendChild(s)}
   function add(name,btn){if(!window.Ecwid||!Ecwid.Cart)return;btn.disabled=true;var t=btn.textContent;btn.textContent='Adding…';
-    var tries=['Design','Sticker Number'];
+    var tries=[OPT,'Design','Sticker Number'].filter(function(v,i,a){return a.indexOf(v)===i});
     (function go(i){var o={};o[tries[i]]=name;Ecwid.Cart.addProduct({id:PID,quantity:1,options:o,callback:function(ok){
       if(!ok&&i+1<tries.length)return go(i+1);btn.disabled=false;btn.textContent=ok?'Added ✓':'Try again';setTimeout(function(){btn.textContent=t},1600);
       if(ok){closeZoom();if(window.HastaBag)HastaBag.open()}}})})(0)}
   // Click a sticker photo: bigger view with name, price and Add to Bag. Closes on X, backdrop or Esc.
   function zoom(name){var r=BY[name];if(!r)return;closeZoom();var o=document.createElement('div');o.id='hf-stk-lb';o.setAttribute('role','dialog');o.setAttribute('aria-modal','true');o.setAttribute('aria-label',name+' sticker');
-    o.innerHTML='<div class="hfl-box"><button type="button" class="hfl-x" aria-label="Close">&times;</button><img alt="'+esc(name)+' sticker" src="'+BASE+r[1]+'.jpg"><p class="hfl-name">'+esc(name)+'</p><p class="hfl-price">$'+r[2].toFixed(2)+'</p><button type="button" class="hfl-add">Add to Bag</button></div>';
+    o.innerHTML='<div class="hfl-box"><button type="button" class="hfl-x" aria-label="Close">&times;</button><img alt="'+esc(name)+' sticker" src="'+esc(r.img)+'"><p class="hfl-name">'+esc(name)+'</p><p class="hfl-price">$'+(+r.price).toFixed(2)+'</p><button type="button" class="hfl-add"'+(r.soldOut?' disabled>Sold out':'>Add to Bag')+'</button></div>';
     o.addEventListener('click',function(e){if(e.target===o||e.target.closest('.hfl-x'))return closeZoom();var b=e.target.closest('.hfl-add');if(b)add(name,b)});
     document.body.appendChild(o);o.querySelector('.hfl-x').focus()}
   function closeZoom(){var o=document.getElementById('hf-stk-lb');if(o)o.remove()}
   document.addEventListener('keydown',function(e){if(e.key==='Escape')closeZoom()});
   function grid(){var onCat=/^\/products\/stickers\/?$/.test(location.pathname);document.documentElement.classList.toggle('hf-stk',onCat);
     var old=document.getElementById('hf-stk');if(!onCat){if(old)old.remove();return}
-    if(old)return;var host=document.querySelector('.ec-store .grid__products, .ec-store .grid-product');if(!host)return;
+    if(old||!live)return;var host=document.querySelector('.ec-store .grid__products, .ec-store .grid-product');if(!host)return;
     host=host.closest('.grid__products')||host.parentNode;
     var d=document.createElement('div');d.id='hf-stk';
-    d.innerHTML='<h2>Pick your stickers</h2><p>'+STK.length+' designs. Made by Sticker Mule for coolers, boards, bumpers and water bottles.</p><div class="hfs-grid">'+
-      STK.map(function(r){return '<div class="hfs-card"><img loading="lazy" alt="'+esc(r[0])+' sticker" src="'+BASE+r[1]+'.jpg"><div class="hfs-body"><div class="hfs-name">'+esc(r[0])+'</div><div class="hfs-price">$'+r[2].toFixed(2)+'</div><button type="button" class="hfs-add" data-name="'+esc(r[0])+'">Add to Bag</button></div></div>'}).join('')+'</div>';
+    d.innerHTML='<h2>Pick your stickers</h2><p>'+LIST.length+' designs. Made by Sticker Mule for coolers, boards, bumpers and water bottles.</p><div class="hfs-grid">'+
+      LIST.map(function(r){return '<div class="hfs-card"><img loading="lazy" alt="'+esc(r.name)+' sticker" src="'+esc(r.img)+'"><div class="hfs-body"><div class="hfs-name">'+esc(r.name)+'</div><div class="hfs-price">$'+(+r.price).toFixed(2)+'</div><button type="button" class="hfs-add" data-name="'+esc(r.name)+'"'+(r.soldOut?' disabled>Sold out':'>Add to Bag')+'</button></div></div>'}).join('')+'</div>';
     d.addEventListener('click',function(e){var b=e.target.closest('.hfs-add');if(b)return add(b.getAttribute('data-name'),b);var im=e.target.closest('.hfs-card img');if(im)zoom(im.closest('.hfs-card').querySelector('.hfs-add').getAttribute('data-name'))});
     host.parentNode.insertBefore(d,host)}
   function label(){if(!/\/products\/hasta-stickers/.test(location.pathname))return;
     Array.prototype.forEach.call(document.querySelectorAll('.product-details-module__title'),function(t){if(t.textContent.trim()==='Sticker Number')t.textContent='Design'})}
-  function go(){css();var r=document.getElementById('ec-instantsite-website');if(r&&!r.__vue_app__)return;grid();label()}
+  function go(){css();if(/^\/products\/stickers\/?$/.test(location.pathname))load();var r=document.getElementById('ec-instantsite-website');if(r&&!r.__vue_app__)return;grid();label()}
   go();document.readyState==='loading'&&document.addEventListener('DOMContentLoaded',go);setInterval(go,700);
 })();
 
