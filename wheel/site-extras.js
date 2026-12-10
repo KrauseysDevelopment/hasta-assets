@@ -177,7 +177,7 @@ window.HF_CAT=window.HF_CAT||(function(){
   var PRICE={Adult:40,Kids:30};
   var GIFT_ID=877908455; // Hasta Gift Card: one $1.00 variant "Any amount"; the amount is the quantity (see section 10)
   // Pre-sale (Zach 2026-11-14). Remove this line's text (and the wheel's .hf-presale) once pairs ship normally.
-  var PRESALE='<p class="hf-presale"><b>Pre-sale</b> Flip flops ship around the first week of December.</p>';
+  var PRESALE='<p class="hf-presale"><b>Pre-sale</b> Flip flops ship by December 24th.</p>';
   // Adult sizes are men's; women's = men's - 1 per Zach ("Mens 10/Womens 9"). Keep in step with HF.womens in the wheel.
   var WOMENS={5:4,6:5,7:6,8:7,9:8,10:9,11:10,12:11};
   function sizeLabel(size){var m=/^Adult (\d+)$/.exec(size||'');return m&&WOMENS[m[1]]!=null?size+' (M'+m[1]+' / W'+WOMENS[m[1]]+')':size}
@@ -392,7 +392,7 @@ window.HF_CAT=window.HF_CAT||(function(){
   function presalePage(){if(!/\/products\/(cart|checkout)/.test(location.pathname))return;var c=document.querySelector('.ec-store .ec-cart');if(!c)return;
     var prev=c.previousElementSibling;if(prev&&prev.classList.contains('hf-presale--page'))return;
     var old=document.querySelector('.hf-presale--page');if(old)old.remove();
-    var d=document.createElement('div');d.className='hf-presale hf-presale--page';d.setAttribute('role','note');d.innerHTML='<b>Pre-sale</b> Flip flops ship around the first week of December.';
+    var d=document.createElement('div');d.className='hf-presale hf-presale--page';d.setAttribute('role','note');d.innerHTML='<b>Pre-sale</b> Flip flops ship by December 24th.';
     c.parentNode.insertBefore(d,c)}
   function cartPage(){
     if(!onCartPage()){document.documentElement.classList.remove('hf-cartlist-on');return}
