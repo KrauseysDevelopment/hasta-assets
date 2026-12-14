@@ -90,7 +90,7 @@ function run(){
   // Wheel art = real photo layers: 15 soles + 22 straps cut from one master shoe
   // photo and re-toned to each colour (tools/photo-layers.py). Same mold, so any
   // strap registers on any sole. Files: hasta-assets/layers/{sole,strap}-<slug>.webp
-  var LAYER = HF.layerBase || 'https://cdn.jsdelivr.net/gh/KrauseysDevelopment/hasta-assets@2e9c1e0ee665689c1ca129c7c7534d20d4b749b9/layers/';
+  var LAYER = HF.layerBase || 'https://cdn.jsdelivr.net/gh/KrauseysDevelopment/hasta-assets@082934dd202ee5a51a5a64281c426f3dc1d9d302/layers/';
   var layerUrl = function (kind, c) { return LAYER + kind + '-' + slugOf(c) + '.webp'; };
   var SHOE = { x: 21, y: 24, width: 160, height: 422 };   // slot box, toe at the top
 
